@@ -1153,7 +1153,7 @@ function MySignatures({session, signatures, ready, loadError, onSaved, onClose})
       <button type="button" disabled={busy||!ready||!!loadError} onClick={()=>{box.current.innerHTML="";setHtml("");}}>Clear</button>
     </div>
     <div ref={box} className="hub-signature-editor" contentEditable={!busy && ready && !loadError} suppressContentEditableWarning onPaste={paste} onInput={event=>setHtml(sanitizeSignatureHtml(event.currentTarget.innerHTML))} role="textbox" aria-label={`${brand} signature`} aria-multiline="true" />
-    <label className="hub-signature-auto"><input type="checkbox" disabled={busy||!ready||!!loadError} checked={automatic} onChange={event=>setAutomatic(event.target.checked)} />Automatically add to new replies, Reply All and forwards for {brand}</label>
+    <label className="hub-signature-auto"><input type="checkbox" disabled={busy||!ready||!!loadError} checked={automatic} onChange={event=>setAutomatic(event.target.checked)} />Automatically add to new replies and Reply All for {brand}</label>
     <h3>Email preview</h3><div className="hub-signature-preview" dangerouslySetInnerHTML={{__html:sanitizeSignatureHtml(html)}} />
     <footer><span role="status">{message}</span><button type="button" className="primary-button" disabled={busy||!ready||!!loadError} onClick={save}>{busy?"Saving…":"Save signature"}</button></footer>
   </section></div>;
@@ -2765,34 +2765,24 @@ function App() {
           true
         );
 
-        const {
-          data,
-          error,
-        } =
-          await supabase
-            .from(
-              "tickets"
-            )
-            .select("*")
-            .eq(
-              "is_deleted",
-              false
-            )
-            .eq(
-              "is_trashed",
-              false
-            )
-            .order(
-              "updated_at_zoho",
-              {
-                ascending:
-                  false,
-                nullsFirst:
-                  false,
-              }
-            );
-
-        if (error) {
+        const rows = [];
+        const pageSize = 250;
+        try {
+          for (let offset = 0; ; ) {
+            const { data, error } = await supabase
+              .from("tickets")
+              .select("*")
+              .eq("is_deleted", false)
+              .eq("is_trashed", false)
+              .order("updated_at_zoho", { ascending: false, nullsFirst: false })
+              .order("id", { ascending: true })
+              .range(offset, offset + pageSize - 1);
+            if (error) throw error;
+            if (!data?.length) break;
+            rows.push(...data);
+            offset += data.length;
+          }
+        } catch (error) {
           console.error(
             "Ticket load error:",
             error
@@ -2804,9 +2794,6 @@ function App() {
 
           return;
         }
-
-        const rows =
-          data || [];
 
         setTickets(
           rows
@@ -3984,20 +3971,21 @@ function App() {
     resetComposer,
   ]);
 
-  function insertBrandSignature() {
+  function insertBrandSignature(automatic = false) {
     const signature = signatures[selected?.source];
     if (!editorRef.current || !signature?.html) { setComposerNotice("Save a signature for this brand in My Signatures first."); return; }
     const content = withoutHubSignature(editorRef.current.innerHTML);
-    const html = `${content || "<p><br></p>"}<div data-hub-signature="true">${sanitizeSignatureHtml(signature.html)}</div><p><br></p>`;
+    const origin = automatic === true ? ' data-hub-auto-signature="true"' : "";
+    const html = `${content || "<p><br></p>"}<div data-hub-signature="true"${origin}>${sanitizeSignatureHtml(signature.html)}</div><p><br></p>`;
     editorRef.current.innerHTML = html; setEditorHtml(html);
     signatureAttempt.current = selected.ticket_key;
   }
   useEffect(() => {
-    if (!signatureReady || !selected || !editorRef.current || signatureAttempt.current === selected.ticket_key) return;
+    if (!composerOpen || replyMode === "forward" || !signatureReady || !selected || !editorRef.current || signatureAttempt.current === selected.ticket_key) return;
     signatureAttempt.current = selected.ticket_key;
     const signature = signatures[selected.source];
-    if (signature?.automatic && signature.html) insertBrandSignature();
-  }, [selectedKey, signatureReady, signatures, showDashboard, opsPage, resetComposer]);
+    if (signature?.automatic && signature.html && !editorRef.current.querySelector("[data-hub-signature]")) insertBrandSignature(true);
+  }, [composerOpen, replyMode, selectedKey, signatureReady, signatures, showDashboard, opsPage, resetComposer]);
 
   function scrollToComposer() {
     window.setTimeout(
@@ -4085,6 +4073,15 @@ function App() {
       mode ===
       "forward"
     ) {
+      const draft = document.createElement("div");
+      draft.innerHTML = editorRef.current?.innerHTML ?? editorHtml;
+      const autoSignatures = draft.querySelectorAll("[data-hub-auto-signature]");
+      if (autoSignatures.length) {
+        autoSignatures.forEach(node => node.remove());
+        if (editorRef.current) editorRef.current.innerHTML = draft.innerHTML;
+        setEditorHtml(draft.innerHTML);
+        signatureAttempt.current = null;
+      }
       setRecipientTo("");
       setRecipientCc("");
       setRecipientBcc("");
@@ -4503,15 +4500,18 @@ function App() {
     const html =
       editorRef
         .current
-        ?.innerHTML ||
+        ?.innerHTML ??
       editorHtml;
 
-    const outgoingHtml =
-      formatOutgoingEmailHtml(html);
+    const isForward = replyMode === "forward";
+    const hasMessage = Boolean(stripHtml(withoutHubSignature(html)).trim());
+    const markup = document.createElement("div");
+    markup.innerHTML = html;
+    const outgoingHtml = isForward && !stripHtml(html).trim() && !markup.querySelector("img")
+      ? ""
+      : formatOutgoingEmailHtml(html);
 
-    if (
-      !stripHtml(withoutHubSignature(html))
-    ) {
+    if (!isForward && !hasMessage) {
       setComposerNotice(
         "Write a message before sending."
       );
