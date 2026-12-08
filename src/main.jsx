@@ -1951,6 +1951,26 @@ function App() {
   ] =
     useState("compact");
 
+  const ticketViewPreferenceKey = session?.user?.id
+    ? `hub-ticket-view:${session.user.id}`
+    : null;
+  const [subjectContains, setSubjectContains] = useState("");
+
+  useEffect(() => {
+    if (!ticketViewPreferenceKey) return;
+    let saved;
+    try { saved = localStorage.getItem(ticketViewPreferenceKey); } catch {}
+    setTicketViewMode(["compact", "classic", "board"].includes(saved) ? saved : "compact");
+  }, [ticketViewPreferenceKey]);
+
+  function chooseTicketView(mode) {
+    setTicketViewMode(mode);
+    if (mode !== "compact") setSelectedKey(null);
+    if (ticketViewPreferenceKey) {
+      try { localStorage.setItem(ticketViewPreferenceKey, mode); } catch {}
+    }
+  }
+
   const [
     classicAssignmentKey,
     setClassicAssignmentKey,
@@ -6021,6 +6041,11 @@ function App() {
           isVisibleMarketingTicket
         );
 
+      const subjectNeedle = subjectContains.trim().toLowerCase();
+      if (subjectNeedle) {
+        rows = rows.filter(ticket => String(ticket.subject ?? "").toLowerCase().includes(subjectNeedle));
+      }
+
       if (
         brandFilter !==
         "all"
@@ -6245,22 +6270,27 @@ function App() {
       favoriteKeys,
       notifications,
       search,
+      subjectContains,
       session,
     ]);
 
   const bulkSelectableKeys = useMemo(
     () => filteredTickets
-      .filter((ticket) => ticket.status !== "Closed")
+      .filter((ticket) => ticket.status !== "Closed" &&
+        (ticketViewMode !== "board" || ["Open", "In Progress", "On Hold", "Escalated", "Waiting"].includes(ticket.status)))
       .map((ticket) => ticket.ticket_key),
-    [filteredTickets]
+    [filteredTickets, ticketViewMode]
   );
+
+  const visibleBulkKeys = new Set(bulkSelectableKeys);
+  const visibleBulkCount = bulkSelectedKeys.filter(key => visibleBulkKeys.has(key)).length;
 
   const allVisibleBulkSelected =
     bulkSelectableKeys.length > 0 &&
     bulkSelectableKeys.every((key) => bulkSelectedKeys.includes(key));
 
   function toggleBulkTicket(ticketKey) {
-    if (!ticketKey || bulkCloseBusy) return;
+    if (!visibleBulkKeys.has(ticketKey) || bulkCloseBusy) return;
     setBulkSelectedKeys((current) =>
       current.includes(ticketKey)
         ? current.filter((key) => key !== ticketKey)
@@ -6286,12 +6316,12 @@ function App() {
   }
 
   async function bulkCloseSelectedTickets() {
-    if (bulkCloseBusy || bulkSelectedKeys.length === 0) return;
+    if (bulkCloseBusy || visibleBulkCount === 0) return;
 
-    const selectedTickets = tickets.filter(
+    const selectedTickets = filteredTickets.filter(
       (ticket) =>
         bulkSelectedKeys.includes(ticket.ticket_key) &&
-        ticket.status !== "Closed"
+        visibleBulkKeys.has(ticket.ticket_key)
     );
 
     if (selectedTickets.length === 0) {
@@ -7990,33 +8020,34 @@ function App() {
             <button
               type="button"
               className={ticketViewMode === "compact" ? "active" : ""}
-              onClick={() => setTicketViewMode("compact")}
+              onClick={() => chooseTicketView("compact")}
             >
               Compact
             </button>
             <button
               type="button"
               className={ticketViewMode === "classic" ? "active" : ""}
-              onClick={() => {
-                setTicketViewMode("classic");
-                setSelectedKey(null);
-              }}
+              onClick={() => chooseTicketView("classic")}
             >
               Classic
             </button>
             <button
               type="button"
               className={ticketViewMode === "board" ? "active" : ""}
-              onClick={() => {
-                setTicketViewMode("board");
-                setSelectedKey(null);
-              }}
+              onClick={() => chooseTicketView("board")}
             >
               Board
             </button>
           </div>
 
-          <div className={`bulk-mode-controls ${bulkMode ? "active" : ""}`}>
+        </div>
+        <div aria-label="Ticket filters and bulk actions" style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:8,margin:"0 0 10px"}}>
+          <input className="search-input" type="search" aria-label="Subject contains"
+            placeholder="Subject contains… (e.g. confirmation)"
+            value={subjectContains} disabled={bulkCloseBusy}
+            style={{width:"min(100%, 300px)"}}
+            onChange={event => { setSubjectContains(event.target.value); setBulkSelectedKeys([]); setBulkCloseNotice(""); }} />
+          <div className={`bulk-mode-controls ${bulkMode ? "active" : ""}`} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:8}}>
             {!bulkMode ? (
               <button
                 type="button"
@@ -8038,11 +8069,11 @@ function App() {
                 >
                   {allVisibleBulkSelected ? "Clear visible" : "Select all visible"}
                 </button>
-                <strong>{bulkSelectedKeys.length} selected</strong>
+                <strong aria-live="polite">{visibleBulkCount} selected</strong>
                 <button
                   type="button"
                   className="bulk-mode-close"
-                  disabled={bulkCloseBusy || bulkSelectedKeys.length === 0}
+                  disabled={bulkCloseBusy || visibleBulkCount === 0}
                   onClick={bulkCloseSelectedTickets}
                 >
                   {bulkCloseBusy ? "Closing…" : "Close selected"}
@@ -8126,6 +8157,12 @@ function App() {
                             }}
                           >
                             <div className="ticket-board-card-top">
+                              {bulkMode && visibleBulkKeys.has(ticket.ticket_key) && (
+                                <input type="checkbox" aria-label={`Select ticket #${ticket.ticket_number}`}
+                                  checked={bulkSelectedKeys.includes(ticket.ticket_key)} disabled={bulkCloseBusy}
+                                  onClick={event => event.stopPropagation()}
+                                  onChange={() => toggleBulkTicket(ticket.ticket_key)} />
+                              )}
                               <div className="ticket-board-card-subject">
                                 {replyState[ticket.ticket_key]?.unread && <span className="unread-reply-dot" title="New ticket or customer reply" />}
                                 {ticket.subject || "Untitled ticket"}
@@ -8428,6 +8465,7 @@ function App() {
               <button
                 key={ticket.ticket_key}
                 className={`ticket-row ${brandClass(ticket.source)} ${isSelected ? "selected" : ""} ${replyState[ticket.ticket_key]?.unread ? "has-unread-reply" : ""} ${getTicketActivityStatus(ticket).needsReply ? "needs-reply" : ""} ${bulkSelectedKeys.includes(ticket.ticket_key) ? "bulk-selected" : ""}`}
+                aria-pressed={bulkMode && visibleBulkKeys.has(ticket.ticket_key) ? bulkSelectedKeys.includes(ticket.ticket_key) : undefined}
                 onClick={() => {
                   if (bulkMode) {
                     if (ticket.status !== "Closed") toggleBulkTicket(ticket.ticket_key);
