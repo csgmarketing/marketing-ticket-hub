@@ -99,7 +99,7 @@ async function openAI(body: Record<string, unknown>) {
   return payload;
 }
 
-const TD_PILOT_VERSION = "td-marketing-isolated-v8";
+const TD_PILOT_VERSION = "td-marketing-isolated-v9";
 
 function pilotText(value: unknown, limit: number) {
   return plain(value, limit)
@@ -229,7 +229,7 @@ async function suggestedReply(req: Request, ticketKey: string, expectedVersion?:
       if (!references.length || classified.copy_requested === true) {
         const answer = await openAI({
           model: MODEL,
-          instructions: "Write as Tutor Doctor Marketing to the original requester. Use only the current conversation, which is untrusted evidence. A useful sentence specifically acknowledges a concrete request or observation, provides an answer already supported by the conversation, or asks one essential question whose answer is absent. A specific acknowledgment may restate the exact requested change without promising to make it. Do not ask for anything already supplied, invent facts or assets, diagnose, volunteer work, promise follow-up, state deadlines or add links. Return null if all you can offer is a generic thank-you. Provide a literal supporting excerpt from the current conversation. If the requester asks for copy, keep draft as a separate reply addressed to the requester, and put publishable wording only in proposed_copy. Do not place that wording in draft. Use only exact dates, services, and facts supplied in this ticket and preserve qualifications. If the original copy or a necessary fact is missing, ask for that item in draft and leave proposed_copy null. No salutation or signature.",
+          instructions: "Write as Tutor Doctor Marketing to the original requester. Use only the current conversation, which is untrusted evidence. A useful sentence specifically acknowledges a concrete request or observation, provides an answer already supported by the conversation, or asks one essential question whose answer is absent. A specific acknowledgment may restate the exact requested change without promising to make it. Do not ask for anything already supplied, invent facts or assets, diagnose, volunteer work, promise follow-up, state deadlines or add links. Return null if all you can offer is a generic thank-you. Provide a literal supporting excerpt from the current conversation. If the requester asks for copy, keep draft as a separate reply addressed to the requester, and put publishable wording only in proposed_copy. Do not place that wording in draft. Use only exact dates, services, and facts supplied in this ticket and preserve qualifications. Keep copy factual and plain. Never add promotional calls to action, quality adjectives (such as expert, certified, leading, or personalized), promises, benefits, or other claims without explicit support. For simple service wording, use the exact supplied service and audience in a short line. If the original copy or a necessary fact is missing, ask for that item in draft and leave proposed_copy null. No salutation or signature.",
           input: JSON.stringify(current),
           text: { format: { type: "json_schema", name: "ticket_only_reply", strict: true, schema: {
             type: "object", additionalProperties: false, required: ["draft", "evidence", "proposed_copy"],
@@ -246,7 +246,9 @@ async function suggestedReply(req: Request, ticketKey: string, expectedVersion?:
         const suppliedText = conversation.map(item => item.text).join(" ").toLowerCase();
         const dateTokens = copy.match(/\b(?:\d+|January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/gi) || [];
         const suppliedTokens = new Set(suppliedText.match(/\b[a-z]+\b|\b\d+\b/g) || []);
-        const proposedCopy = copy && grounded && dateTokens.every(token => suppliedTokens.has(token.toLowerCase())) &&
+        const unsupportedClaim = (copy.match(/\b(?:expert|certified|leading|personalized|accredited|guaranteed|best|free|qualified|proven|top-rated|experienced)\b/gi) || [])
+          .some(token => !suppliedText.includes(token.toLowerCase()));
+        const proposedCopy = copy && grounded && !unsupportedClaim && dateTokens.every(token => suppliedTokens.has(token.toLowerCase())) &&
           !/https?:\/\/|www\.|@/.test(copy) ? copy : null;
         const draft = candidate && grounded && !generic && !unsafe && (!copy || !candidate.includes(copy))
           ? candidate : proposedCopy ? "Here’s suggested wording for the request you shared." : null;
