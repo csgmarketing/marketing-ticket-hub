@@ -8,4 +8,4 @@
   status = 200
 
 [context.deploy-preview]
-  command = "mkdir -p dist && cp public/td-pilot.html dist/index.html"
+  command = "VITE_SUPABASE_URL=https://jgychdtlwlhdaktbvvta.supabase.co VITE_SUPABASE_ANON_KEY=sb_publishable_i3DohDTHygzLK2kNIUBm_w_1glXHnAT VITE_TD_REPLY_PREVIEW=true npm run build"
