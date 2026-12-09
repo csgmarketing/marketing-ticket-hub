@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tutor Doctor Marketing · Signed-in pilot</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fb;color:#15233d;font:16px system-ui,sans-serif}main{max-width:920px;margin:36px auto;padding:0 20px}h1{font-size:28px;margin-bottom:8px}h2{font-size:20px}.note{color:#48566d}.panel{background:#fff;border:1px solid #dce3ef;border-radius:12px;padding:20px;margin:16px 0}label{display:block;font-weight:600;margin:10px 0 6px}input,textarea,select,button{font:inherit;border:1px solid #b9c5da;border-radius:6px;padding:8px}input,textarea,select{width:100%}button{cursor:pointer;background:#fff;color:#15233d;margin:8px 8px 4px 0}button.primary{background:#234d97;color:white;border-color:#234d97}textarea{resize:vertical}summary{cursor:pointer;margin-top:12px}#status{min-height:1.4em}li{margin:5px 0}
+</style>
+</head>
+<body><main>
+<h1>Tutor Doctor Marketing</h1>
+<p class="note">Signed-in test workspace · De-identified fixtures from synced ticket history</p>
+<form id="login" class="panel">
+<label for="email">Test agent email</label><input id="email" type="email" required autocomplete="username">
+<label for="password">Test password</label><input id="password" type="password" required autocomplete="current-password">
+<button class="primary">Sign in</button>
+</form>
+<div id="workspace" hidden>
+<p id="signed" class="note"></p>
+<section class="panel">
+<label for="ticket">Test ticket</label>
+<select id="ticket">
+<option value="fixture-backlog">#335441 · Backlog partnership and website request</option>
+<option value="fixture-review">#337284 · Forwarded missing Google review</option>
+<option value="fixture-creative">#337836 · Schools tri-fold brochure</option>
+<option value="fixture-routing">#338814 · Lead routing</option>
+<option value="control-unrelated">#900001 · Unrelated request</option>
+<option value="control-waiting">#900002 · Waiting on requester</option>
+<option value="control-notice">#900003 · Routine review notification</option>
+</select>
+<p id="coverage" class="note"></p>
+</section>
+<section class="panel" id="suggestion" hidden>
+<h2>Suggested reply</h2>
+<p id="result"></p>
+<div id="draft-controls" hidden>
+<label for="draft">Edit suggested reply</label><textarea id="draft" rows="7"></textarea>
+<button id="use" class="primary">Use draft</button><button id="dismiss">Dismiss</button>
+</div>
+<details id="sources"><summary>Sources (agent only)</summary><ul id="source-list"></ul><ul id="confirm"></ul></details>
+</section>
+<section class="panel"><label for="composer">Composer</label><textarea id="composer" rows="4" placeholder="Type a manual draft"></textarea></section>
+</div>
+<p id="status" role="status"></p>
+</main>
+<script type="module">
+const test = "https://jgychdtlwlhdaktbvvta.supabase.co";
+const apiKey = "sb_publishable_i3DohDTHygzLK2kNIUBm_w_1glXHnAT";
+const $ = (id) => document.getElementById(id);
+let suggestion = null, loadId = 0;
+const sessionKey = "td-isolated-pilot-v1";
+const allowed = /^https:\/\/deploy-preview-\d+--csgtickethub\.netlify\.app$/.test(location.origin);
+const say = (text) => { $("status").textContent = text; };
+function session() { try { return JSON.parse(sessionStorage.getItem(sessionKey)); } catch { return null; } }
+async function request(path, body, token) {
+  if (!allowed) throw Error("Open this page from the Netlify deploy preview.");
+  const response = await fetch(test + path, {
+    method:"POST",
+    headers: { apikey:apiKey, "Content-Type":"application/json", ...(token ? {Authorization:"Bearer "+token} : {}) },
+    body:JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok || result.success === false) throw Error(result.error_description || result.message || result.error || ("HTTP " + response.status));
+  return result;
+}
+function fillList(target, values) {
+  target.replaceChildren(...values.map(value => Object.assign(document.createElement("li"), { textContent:value })));
+}
+async function load() {
+  const current = ++loadId;
+  suggestion = null;
+  $("suggestion").hidden = true;
+  say("Checking the current conversation…");
+  const key = $("ticket").value;
+  try {
+    const value = await request("/functions/v1/hub-email-assistant", {action:"suggest_reply",ticket_key:key}, session()?.access_token);
+    if (current !== loadId) return;
+    suggestion = { ...value, key };
+    $("suggestion").hidden = false;
+    $("draft-controls").hidden = !value.result?.draft;
+    $("result").textContent = value.result?.category || "No suggestion";
+    $("draft").value = value.result?.draft || "";
+    $("coverage").textContent = (value.cached ? "Reused cached suggestion" : "Checked current conversation") + (value.result?.search_outcome ? " · " + value.result.search_outcome : "");
+    fillList($("source-list"), (value.result?.sources || []).map(item=>"#" + item.number + " · " + item.subject));
+    fillList($("confirm"), value.result?.confirm || []);
+    $("sources").open = true;
+    say("");
+  } catch(error) { if (current === loadId) say(error.message); }
+}
+function show() {
+  const me = session();
+  if (!me?.access_token) return;
+  $("login").hidden = true;
+  $("workspace").hidden = false;
+  $("signed").textContent = "Signed in as test agent · Ticket updates and sending disconnected";
+  load();
+}
+$("login").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const value = await request("/auth/v1/token?grant_type=password", {email:$("email").value,password:$("password").value});
+    sessionStorage.setItem(sessionKey, JSON.stringify(value));
+    $("password").value = "";
+    show();
+  } catch(error) { say(error.message); }
+});
+$("ticket").addEventListener("change", () => { $("composer").value = ""; load(); });
+$("dismiss").addEventListener("click", () => { suggestion = null; $("suggestion").hidden = true; });
+$("use").addEventListener("click", async () => {
+  const candidate = suggestion;
+  if (!candidate?.version) return;
+  const draft = $("draft").value;
+  try {
+    const result = await request("/functions/v1/hub-email-assistant", {action:"suggest_reply",ticket_key:candidate.key,expected_version:candidate.version}, session()?.access_token);
+    if (suggestion !== candidate) return;
+    if (!result.current) {
+      suggestion = null;
+      $("suggestion").hidden = true;
+      say("The conversation changed. This suggestion can no longer be inserted.");
+      return;
+    }
+    if ($("composer").value.trim()) {
+      say("Your existing draft is still in the composer.");
+      return;
+    }
+    $("composer").value = draft;
+    say("Draft inserted for review.");
+  } catch(error) { say(error.message); }
+});
+show();
+</script>
+</body>
+</html>
