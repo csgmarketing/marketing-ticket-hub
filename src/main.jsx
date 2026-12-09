@@ -4443,6 +4443,138 @@ function App() {
     });
   }
 
+  const tdPilotKey = String(selected?.source || "").toLowerCase() === "tutor doctor" &&
+    selected?.department === "Marketing" &&
+    ["open", "on hold", "in progress"].includes(String(selected?.status || "").toLowerCase().trim())
+      ? selected.ticket_key : "";
+  const tdPilotPendingSend = pendingSentThreads.some(thread => thread.ticket_key === tdPilotKey);
+  const tdPilotActivity = JSON.stringify([
+    tdPilotKey, session?.user?.id, selectedRequesterActivityAt, selectedTeamActivityAt,
+    latestRequesterThread?.thread_id, latestTeamThread?.thread_id, threads.length, tdPilotPendingSend, replyMode, composerBusy,
+  ]);
+  const [tdSuggestion, setTdSuggestion] = useState(null);
+  const [tdSuggestionText, setTdSuggestionText] = useState("");
+  const [tdDismissedVersion, setTdDismissedVersion] = useState("");
+  const [tdPilotNotice, setTdPilotNotice] = useState("");
+  const [tdRetryCount, setTdRetryCount] = useState(0);
+  const tdPilotActivityRef = useRef(tdPilotActivity);
+  const tdPilotAvailableRef = useRef(false);
+  tdPilotActivityRef.current = tdPilotActivity;
+
+  useEffect(() => {
+    setTdPilotNotice("");
+    tdPilotAvailableRef.current = false;
+    if (!tdPilotKey || tdPilotPendingSend || replyMode === "forward") return;
+    let active = true;
+    let busy = false;
+    let version = "";
+    let permissionEpoch = 0;
+    function hideSuggestion() {
+      version = "";
+      permissionEpoch++;
+      tdPilotAvailableRef.current = false;
+      setTdSuggestion(null);
+      setTdSuggestionText("");
+      setTdPilotNotice("");
+    }
+    async function refreshSuggestion() {
+      if (busy) return;
+      busy = true;
+      const started = permissionEpoch;
+      try {
+        const access = await supabase.functions.invoke("hub-email-assistant", {
+          body: {ticket_key: tdPilotKey, action: "suggestion_access"},
+        });
+        if (!active || started !== permissionEpoch) return;
+        if (access.error || access.data?.available !== true) { hideSuggestion(); return; }
+        const { data, error } = await supabase.functions.invoke("hub-email-assistant", {
+          body: { ticket_key: tdPilotKey, action: "suggest_reply", ...(version ? {expected_version: version} : {}) },
+        });
+        if (!active || started !== permissionEpoch) return;
+        if (error || !data?.success) {
+          hideSuggestion();
+          setTdPilotNotice("Suggested reply preview is unavailable.");
+          return;
+        }
+        if (!data.available) { hideSuggestion(); return; }
+        tdPilotAvailableRef.current = true;
+        if (version && data.current) return;
+        if (version) {
+          hideSuggestion();
+          busy = false;
+          await refreshSuggestion();
+          return;
+        }
+        version = data.version || "";
+        setTdSuggestion(data.result ? {activity: tdPilotActivity, version, ...data.result, cached: Boolean(data.cached)} : null);
+        setTdSuggestionText(data.result?.draft || "");
+        setTdPilotNotice("");
+      } catch {
+        if (active) {
+          hideSuggestion();
+          setTdPilotNotice("Suggested reply preview is unavailable.");
+        }
+      } finally {
+        busy = false;
+      }
+    }
+    async function checkAccess() {
+      try {
+        const { data, error } = await supabase.functions.invoke("hub-email-assistant", {
+          body: {ticket_key: tdPilotKey, action: "suggestion_access"},
+        });
+        if (active && (error || !data?.available)) hideSuggestion();
+      } catch {
+        if (active) hideSuggestion();
+      }
+    }
+    refreshSuggestion();
+    const refresh = setInterval(refreshSuggestion, 45000);
+    const access = setInterval(checkAccess, 5000);
+    return () => { active = false; clearInterval(refresh); clearInterval(access); };
+  }, [tdPilotKey, tdPilotActivity, tdPilotPendingSend, tdRetryCount, replyMode]);
+
+  const visibleTdSuggestion = tdPilotKey && !tdPilotPendingSend &&
+    tdSuggestion?.activity === tdPilotActivity && tdSuggestion.version !== tdDismissedVersion
+    ? tdSuggestion : null;
+
+  async function useTdSuggestion() {
+    const candidate = visibleTdSuggestion;
+    const originalActivity = tdPilotActivity;
+    if (!candidate?.version || !tdSuggestionText.trim() || replyMode === "forward" || composerBusy) return;
+    const { data, error } = await supabase.functions.invoke("hub-email-assistant", {
+      body: { ticket_key: tdPilotKey, action: "suggest_reply", expected_version: candidate.version },
+    });
+    if (tdPilotActivityRef.current !== originalActivity || !tdPilotAvailableRef.current) return;
+    if (data?.available === false) {
+      tdPilotAvailableRef.current = false;
+      setTdSuggestion(null);
+      setTdSuggestionText("");
+      setTdPilotNotice("");
+      return;
+    }
+    if (error || !data?.current) {
+      setTdSuggestion(null);
+      setTdPilotNotice("The conversation changed or could not be checked. Review the latest message.");
+      return;
+    }
+    const editor = editorRef.current;
+    if (!editor || stripHtml(withoutHubSignature(editor.innerHTML)).trim()) {
+      setTdPilotNotice("Your existing draft is still in the composer. Clear it before using this suggestion.");
+      return;
+    }
+    const signature = editor.querySelector("[data-hub-signature]")?.cloneNode(true);
+    const paragraph = document.createElement("p");
+    paragraph.style.whiteSpace = "pre-wrap";
+    paragraph.textContent = tdSuggestionText;
+    setTdPilotNotice("");
+    editor.replaceChildren(paragraph);
+    if (signature) editor.append(signature);
+    setEditorHtml(editor.innerHTML);
+    setReplyQuality(null);
+    editor.focus();
+  }
+
   async function invokeEmailAssistant(body){
     const {data,error}=await supabase.functions.invoke("hub-email-assistant",{body:{ticket_key:selected.ticket_key,...body}});
     if(error||!data?.success)throw new Error(data?.error||error?.message||"The AI writing assistant could not respond.");
@@ -8938,6 +9070,54 @@ function App() {
                     </div>
                   )}
                 </div>
+
+                {tdPilotKey && replyMode !== "forward" && (visibleTdSuggestion || tdPilotNotice) && (
+                  <section aria-label="Suggested reply" className="ai-planner-panel">
+                    <strong>Suggested reply</strong>
+                    {visibleTdSuggestion?.cached && <p>Reused cached suggestion</p>}
+                    {tdPilotNotice && <p role="status">{tdPilotNotice}</p>}
+                    {tdPilotNotice === "Suggested reply preview is unavailable." && (
+                      <button type="button" onClick={() => setTdRetryCount(count => count + 1)}>Retry suggestion</button>
+                    )}
+                    {visibleTdSuggestion?.draft ? (
+                      <>
+                        {visibleTdSuggestion.basis && <p>{visibleTdSuggestion.basis}</p>}
+                        <label>Reply to requester</label>
+                        <textarea aria-label="Edit suggested reply" rows={6}
+                          value={tdSuggestionText} onChange={event => setTdSuggestionText(event.target.value)} />
+                        <button type="button" disabled={composerBusy || !tdSuggestionText.trim()}
+                          onClick={useTdSuggestion}>Use draft</button>
+                        {visibleTdSuggestion.proposed_copy && (
+                          <div>
+                            <h4>Proposed copy</h4>
+                            <textarea aria-label="Proposed copy" rows={4} readOnly value={visibleTdSuggestion.proposed_copy} />
+                          </div>
+                        )}
+                      </>
+                    ) : visibleTdSuggestion && <p>{visibleTdSuggestion.category}</p>}
+                    {visibleTdSuggestion && (
+                      <>
+                        <button type="button" onClick={() => { setTdDismissedVersion(visibleTdSuggestion.version); setTdPilotNotice(""); }}>Dismiss</button>
+                        <details>
+                          <summary>Sources (agent only)</summary>
+                          <h4>Related past tickets</h4>
+                          {!visibleTdSuggestion.sources?.length && <p>No useful past answer.</p>}
+                          {visibleTdSuggestion.sources?.map(source => (
+                            <p key={source.number}>{source.url
+                              ? <a href={source.url} target="_blank" rel="noreferrer">#{source.number} {source.subject}</a>
+                              : <>#{source.number} {source.subject}</>}</p>
+                          ))}
+                          <h4>Supports this draft</h4>
+                          {!visibleTdSuggestion.supporting_sources?.length && <p>No past ticket used.</p>}
+                          {visibleTdSuggestion.supporting_sources?.map(source => (
+                            <p key={source.number}>#{source.number} · {source.note}</p>
+                          ))}
+                          {visibleTdSuggestion.confirm?.map((item, i) => <p key={i}>{item}</p>)}
+                        </details>
+                      </>
+                    )}
+                  </section>
+                )}
 
                 <div className="rich-toolbar">
                   <button type="button" className={`ai-planner-toggle ${aiPlannerOpen?"active":""}`} disabled={composerBusy} onMouseDown={event=>{event.preventDefault();setAiPlannerOpen(current=>!current);}}>✨ Plan with AI</button>
