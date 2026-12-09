@@ -20,6 +20,10 @@ const SUPABASE_URL =
 const SUPABASE_ANON_KEY =
   import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+if (import.meta.env.VITE_TD_REPLY_PREVIEW === "true" && SUPABASE_URL !== "https://jgychdtlwlhdaktbvvta.supabase.co") {
+  throw new Error("The Tutor Doctor reply preview requires the isolated test backend.");
+}
+
 // Capture email-link intent before Supabase consumes and clears the URL hash.
 const PASSWORD_SETUP_STORAGE_KEY = "csg-hub-password-setup";
 function passwordSetupRequested(url) {
@@ -9034,6 +9038,7 @@ function App() {
                     {tdPilotNotice && <p role="status">{tdPilotNotice}</p>}
                     {visibleTdSuggestion?.draft ? (
                       <>
+                        {visibleTdSuggestion.basis && <p>{visibleTdSuggestion.basis}</p>}
                         <textarea aria-label="Edit suggested reply" rows={6}
                           value={tdSuggestionText} onChange={event => setTdSuggestionText(event.target.value)} />
                         <button type="button" disabled={composerBusy || !tdSuggestionText.trim()}
@@ -9045,10 +9050,17 @@ function App() {
                         <button type="button" onClick={() => setTdDismissedVersion(visibleTdSuggestion.version)}>Dismiss</button>
                         <details>
                           <summary>Sources (agent only)</summary>
+                          <h4>Related past tickets</h4>
+                          {!visibleTdSuggestion.sources?.length && <p>No useful past answer.</p>}
                           {visibleTdSuggestion.sources?.map(source => (
                             <p key={source.number}>{source.url
                               ? <a href={source.url} target="_blank" rel="noreferrer">#{source.number} {source.subject}</a>
                               : <>#{source.number} {source.subject}</>}</p>
+                          ))}
+                          <h4>Supports this draft</h4>
+                          {!visibleTdSuggestion.supporting_sources?.length && <p>No past ticket used.</p>}
+                          {visibleTdSuggestion.supporting_sources?.map(source => (
+                            <p key={source.number}>#{source.number} · {source.note}</p>
                           ))}
                           {visibleTdSuggestion.confirm?.map((item, i) => <p key={i}>{item}</p>)}
                         </details>
