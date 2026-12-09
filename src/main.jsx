@@ -1294,7 +1294,7 @@ function Login({
     }
     const isolatedTestLogin = import.meta.env.VITE_TD_REPLY_PREVIEW === "true" &&
       SUPABASE_URL === "https://jgychdtlwlhdaktbvvta.supabase.co" &&
-      cleanEmail === "td-pilot-agent@example.invalid";
+      /^td-pilot-(?:agent|eduarda|brandy|observer)@example\.invalid$/.test(cleanEmail);
     if (!isApprovedCompanyEmail(cleanEmail) && !isolatedTestLogin) {
       setMessage("Please use an approved company email address.");
       return;
@@ -4457,7 +4457,7 @@ function App() {
       ? selected.ticket_key : "";
   const tdPilotPendingSend = pendingSentThreads.some(thread => thread.ticket_key === tdPilotKey);
   const tdPilotActivity = JSON.stringify([
-    tdPilotKey, selectedRequesterActivityAt, selectedTeamActivityAt,
+    tdPilotKey, session?.user?.id, selectedRequesterActivityAt, selectedTeamActivityAt,
     latestRequesterThread?.thread_id, latestTeamThread?.thread_id, threads.length, tdPilotPendingSend, replyMode, composerBusy,
   ]);
   const [tdSuggestion, setTdSuggestion] = useState(null);
@@ -4466,46 +4466,75 @@ function App() {
   const [tdPilotNotice, setTdPilotNotice] = useState("");
   const [tdRetryCount, setTdRetryCount] = useState(0);
   const tdPilotActivityRef = useRef(tdPilotActivity);
+  const tdPilotAvailableRef = useRef(false);
   tdPilotActivityRef.current = tdPilotActivity;
 
   useEffect(() => {
     setTdPilotNotice("");
+    tdPilotAvailableRef.current = false;
     if (!tdPilotKey || tdPilotPendingSend || replyMode === "forward") return;
     let active = true;
-    let checking = false;
+    let busy = false;
     let version = "";
+    let permissionEpoch = 0;
+    function hideSuggestion() {
+      version = "";
+      permissionEpoch++;
+      tdPilotAvailableRef.current = false;
+      setTdSuggestion(null);
+      setTdSuggestionText("");
+      setTdPilotNotice("");
+    }
     async function refreshSuggestion() {
-      if (checking) return;
-      checking = true;
+      if (busy) return;
+      busy = true;
+      const started = permissionEpoch;
       try {
-        if (version) {
-          const { data, error } = await supabase.functions.invoke("hub-email-assistant", {
-            body: { ticket_key: tdPilotKey, action: "suggest_reply", expected_version: version },
-          });
-          if (!active) return;
-          if (error || !data?.success) throw Error("Could not check whether the suggestion is current.");
-          if (data.current) return;
-          version = "";
-          setTdSuggestion(null);
-        }
         const { data, error } = await supabase.functions.invoke("hub-email-assistant", {
-          body: { ticket_key: tdPilotKey, action: "suggest_reply" },
+          body: { ticket_key: tdPilotKey, action: "suggest_reply", ...(version ? {expected_version: version} : {}) },
         });
-        if (!active) return;
-        if (error || !data?.success) throw Error("Suggested reply preview is unavailable.");
+        if (!active || started !== permissionEpoch) return;
+        if (error || !data?.success) {
+          hideSuggestion();
+          setTdPilotNotice("Suggested reply preview is unavailable.");
+          return;
+        }
+        if (!data.available) { hideSuggestion(); return; }
+        tdPilotAvailableRef.current = true;
+        if (version && data.current) return;
+        if (version) {
+          hideSuggestion();
+          busy = false;
+          await refreshSuggestion();
+          return;
+        }
         version = data.version || "";
-        setTdSuggestion(data.result ? { activity: tdPilotActivity, version, ...data.result, cached: Boolean(data.cached) } : null);
+        setTdSuggestion(data.result ? {activity: tdPilotActivity, version, ...data.result, cached: Boolean(data.cached)} : null);
         setTdSuggestionText(data.result?.draft || "");
         setTdPilotNotice("");
-      } catch (error) {
-        if (active) setTdPilotNotice(error.message);
+      } catch {
+        if (active) {
+          hideSuggestion();
+          setTdPilotNotice("Suggested reply preview is unavailable.");
+        }
       } finally {
-        checking = false;
+        busy = false;
+      }
+    }
+    async function checkAccess() {
+      try {
+        const { data, error } = await supabase.functions.invoke("hub-email-assistant", {
+          body: {ticket_key: tdPilotKey, action: "suggestion_access"},
+        });
+        if (active && (error || !data?.available)) hideSuggestion();
+      } catch {
+        if (active) hideSuggestion();
       }
     }
     refreshSuggestion();
-    const interval = setInterval(refreshSuggestion, 45000);
-    return () => { active = false; clearInterval(interval); };
+    const refresh = setInterval(refreshSuggestion, 45000);
+    const access = setInterval(checkAccess, 5000);
+    return () => { active = false; clearInterval(refresh); clearInterval(access); };
   }, [tdPilotKey, tdPilotActivity, tdPilotPendingSend, tdRetryCount, replyMode]);
 
   const visibleTdSuggestion = tdPilotKey && !tdPilotPendingSend &&
@@ -4519,7 +4548,14 @@ function App() {
     const { data, error } = await supabase.functions.invoke("hub-email-assistant", {
       body: { ticket_key: tdPilotKey, action: "suggest_reply", expected_version: candidate.version },
     });
-    if (tdPilotActivityRef.current !== originalActivity) return;
+    if (tdPilotActivityRef.current !== originalActivity || !tdPilotAvailableRef.current) return;
+    if (data?.available === false) {
+      tdPilotAvailableRef.current = false;
+      setTdSuggestion(null);
+      setTdSuggestionText("");
+      setTdPilotNotice("");
+      return;
+    }
     if (error || !data?.current) {
       setTdSuggestion(null);
       setTdPilotNotice("The conversation changed or could not be checked. Review the latest message.");
@@ -9049,10 +9085,17 @@ function App() {
                     {visibleTdSuggestion?.draft ? (
                       <>
                         {visibleTdSuggestion.basis && <p>{visibleTdSuggestion.basis}</p>}
+                        <label>Reply to requester</label>
                         <textarea aria-label="Edit suggested reply" rows={6}
                           value={tdSuggestionText} onChange={event => setTdSuggestionText(event.target.value)} />
                         <button type="button" disabled={composerBusy || !tdSuggestionText.trim()}
                           onClick={useTdSuggestion}>Use draft</button>
+                        {visibleTdSuggestion.proposed_copy && (
+                          <div>
+                            <h4>Proposed copy</h4>
+                            <textarea aria-label="Proposed copy" rows={4} readOnly value={visibleTdSuggestion.proposed_copy} />
+                          </div>
+                        )}
                       </>
                     ) : visibleTdSuggestion && <p>{visibleTdSuggestion.category}</p>}
                     {visibleTdSuggestion && (
