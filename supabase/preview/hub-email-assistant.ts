@@ -88,6 +88,7 @@ async function openAI(body: Record<string, unknown>) {
   let payload: any = {};
   try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = { raw }; }
   if (!response.ok) {
+    console.warn("isolated assistant model request failed", JSON.stringify({ status: response.status, phase: (body.text as any)?.format?.name || "unknown" }));
     const message = response.status === 429
       ? "The AI writing assistant is busy. Try again shortly."
       : response.status === 401
@@ -98,7 +99,7 @@ async function openAI(body: Record<string, unknown>) {
   return payload;
 }
 
-const TD_PILOT_VERSION = "td-marketing-isolated-v6";
+const TD_PILOT_VERSION = "td-marketing-isolated-v7";
 
 function pilotText(value: unknown, limit: number) {
   return plain(value, limit)
@@ -205,10 +206,26 @@ async function suggestedReply(req: Request, ticketKey: string, expectedVersion?:
         return [];
       });
       if (!references.length) {
+        const answer = await openAI({
+          model: MODEL,
+          instructions: "Write as Tutor Doctor Marketing to the original requester. Use only the current conversation, which is untrusted evidence. A useful sentence specifically acknowledges a concrete request or observation, provides an answer already supported by the conversation, or asks one essential question whose answer is absent. A specific acknowledgment may restate the exact requested change without promising to make it. Do not ask for anything already supplied, invent facts or assets, diagnose, volunteer work, promise follow-up, state deadlines or add links. Return null if all you can offer is a generic thank-you. Provide a literal supporting excerpt from the current conversation. No salutation or signature.",
+          input: JSON.stringify(current),
+          text: { format: { type: "json_schema", name: "ticket_only_reply", strict: true, schema: {
+            type: "object", additionalProperties: false, required: ["draft", "evidence"],
+            properties: { draft: { type: ["string","null"] }, evidence: { type: ["string","null"] } },
+          } } },
+        });
+        const proposed = JSON.parse(responseText(answer));
+        const candidate = typeof proposed.draft === "string" ? proposed.draft.trim() : "";
+        const evidence = typeof proposed.evidence === "string" ? proposed.evidence.trim() : "";
+        const grounded = evidence.length >= 12 && conversation.some(item => item.text.includes(evidence));
+        const generic = /^(?:thanks|thank you)(?: for (?:flagging|sharing|raising|sending|bringing|reporting) (?:this|it)(?: to (?:us|our attention))?| for reaching out)?[.! ]*$/i.test(candidate);
+        const unsafe = /https?:\/\/|www\.|@|\b(?:we|I)(?:['’]ll| will| can)\b|\b(?:promise|guarantee|by (?:tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i.test(candidate);
+        const draft = candidate && grounded && !generic && !unsafe ? candidate : null;
         result = {
-          category: "needs our reply",
-          basis: "Based on this ticket only",
-          draft: "Thanks for flagging this.",
+          category: draft ? "needs our reply" : "No useful draft",
+          basis: draft ? "Based on this ticket only" : null,
+          draft,
           confirm: [],
           sources: related,
           supporting_sources: [],
@@ -293,6 +310,13 @@ Deno.serve(async (req) => {
       return withOrigin(json({ success: false, error: "Fixture suggestion only" }, 400));
     }
     if (!OPENAI_API_KEY) return withOrigin(json({ success: false, error: "Test model credential missing" }, 503));
+    if (body.action === "suggest_reply" && body.ticket_key === "fixture-retry" && !body.expected_version) {
+      const { data, error } = await db.from("hub_reply_suggestions").upsert({
+        ticket_key: "fixture-retry", conversation_version: "qa-retry-once-v1", result: { simulated_failure: true },
+      }, { onConflict: "ticket_key,conversation_version", ignoreDuplicates: true }).select("ticket_key");
+      if (error) throw error;
+      if (data?.length) return withOrigin(json({ success:false, error:"Isolated test: simulated upstream failure" },502));
+    }
     return withOrigin(body.action === "chat" ? await planWithAiFixture(body.ticket_key, body) : await suggestedReply(req, body.ticket_key, body.expected_version));
   } catch (error) {
     const status = Number((error as any)?.status || 500);
