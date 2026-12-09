@@ -4464,11 +4464,13 @@ function App() {
   const [tdSuggestionText, setTdSuggestionText] = useState("");
   const [tdDismissedVersion, setTdDismissedVersion] = useState("");
   const [tdPilotNotice, setTdPilotNotice] = useState("");
+  const [tdRetryCount, setTdRetryCount] = useState(0);
   const tdPilotActivityRef = useRef(tdPilotActivity);
   tdPilotActivityRef.current = tdPilotActivity;
 
   useEffect(() => {
-    if (!tdPilotKey || tdPilotPendingSend) return;
+    setTdPilotNotice("");
+    if (!tdPilotKey || tdPilotPendingSend || replyMode === "forward") return;
     let active = true;
     let checking = false;
     let version = "";
@@ -4504,7 +4506,7 @@ function App() {
     refreshSuggestion();
     const interval = setInterval(refreshSuggestion, 45000);
     return () => { active = false; clearInterval(interval); };
-  }, [tdPilotKey, tdPilotActivity, tdPilotPendingSend]);
+  }, [tdPilotKey, tdPilotActivity, tdPilotPendingSend, tdRetryCount, replyMode]);
 
   const visibleTdSuggestion = tdPilotKey && !tdPilotPendingSend &&
     tdSuggestion?.activity === tdPilotActivity && tdSuggestion.version !== tdDismissedVersion
@@ -9041,6 +9043,9 @@ function App() {
                     <strong>Suggested reply</strong>
                     {visibleTdSuggestion?.cached && <p>Reused cached suggestion</p>}
                     {tdPilotNotice && <p role="status">{tdPilotNotice}</p>}
+                    {tdPilotNotice === "Suggested reply preview is unavailable." && (
+                      <button type="button" onClick={() => setTdRetryCount(count => count + 1)}>Retry suggestion</button>
+                    )}
                     {visibleTdSuggestion?.draft ? (
                       <>
                         {visibleTdSuggestion.basis && <p>{visibleTdSuggestion.basis}</p>}
