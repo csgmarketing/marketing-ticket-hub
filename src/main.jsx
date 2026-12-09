@@ -4492,7 +4492,7 @@ function App() {
         if (!active) return;
         if (error || !data?.success) throw Error("Suggested reply preview is unavailable.");
         version = data.version || "";
-        setTdSuggestion(data.result ? { activity: tdPilotActivity, version, ...data.result } : null);
+        setTdSuggestion(data.result ? { activity: tdPilotActivity, version, ...data.result, cached: Boolean(data.cached) } : null);
         setTdSuggestionText(data.result?.draft || "");
         setTdPilotNotice("");
       } catch (error) {
@@ -4532,6 +4532,7 @@ function App() {
     const paragraph = document.createElement("p");
     paragraph.style.whiteSpace = "pre-wrap";
     paragraph.textContent = tdSuggestionText;
+    setTdPilotNotice("");
     editor.replaceChildren(paragraph);
     if (signature) editor.append(signature);
     setEditorHtml(editor.innerHTML);
@@ -9038,6 +9039,7 @@ function App() {
                 {tdPilotKey && replyMode !== "forward" && (visibleTdSuggestion || tdPilotNotice) && (
                   <section aria-label="Suggested reply" className="ai-planner-panel">
                     <strong>Suggested reply</strong>
+                    {visibleTdSuggestion?.cached && <p>Reused cached suggestion</p>}
                     {tdPilotNotice && <p role="status">{tdPilotNotice}</p>}
                     {visibleTdSuggestion?.draft ? (
                       <>
@@ -9050,7 +9052,7 @@ function App() {
                     ) : visibleTdSuggestion && <p>{visibleTdSuggestion.category}</p>}
                     {visibleTdSuggestion && (
                       <>
-                        <button type="button" onClick={() => setTdDismissedVersion(visibleTdSuggestion.version)}>Dismiss</button>
+                        <button type="button" onClick={() => { setTdDismissedVersion(visibleTdSuggestion.version); setTdPilotNotice(""); }}>Dismiss</button>
                         <details>
                           <summary>Sources (agent only)</summary>
                           <h4>Related past tickets</h4>
