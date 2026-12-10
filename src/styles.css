@@ -4990,3 +4990,55 @@ button.existing-attachment:disabled { cursor: default; opacity: .65; }
   font-weight: 600;
   line-height: 1.25;
 }
+
+.reply-suggestion {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 12px clamp(8px, 2vw, 20px);
+  padding: clamp(14px, 2vw, 20px);
+  color: #252738;
+  background: #faf9ff;
+  border: 1px solid #dad6eb;
+  border-radius: 12px;
+}
+.reply-suggestion h3 { margin: 0; font-size: 1rem; line-height: 1.4; }
+.reply-suggestion h4 { margin: 12px 0 4px; font-size: .875rem; }
+.reply-suggestion p { margin: 4px 0; line-height: 1.5; }
+.reply-suggestion textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  resize: vertical;
+  border: 1px solid #c7c5d5;
+  border-radius: 8px;
+  background: white;
+  color: #242537;
+  font: inherit;
+  font-size: .9375rem;
+  line-height: 1.55;
+}
+.reply-suggestion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.reply-suggestion button {
+  justify-self: start;
+  padding: 8px 14px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  cursor: pointer;
+  color: #48425f;
+  background: transparent;
+}
+.reply-suggestion button:hover { background: #edeaf5; }
+.reply-suggestion button.reply-suggestion-insert { background: #5742a1; color: white; }
+.reply-suggestion button.reply-suggestion-insert:hover { background: #43317e; }
+.reply-suggestion button:disabled { opacity: .55; cursor: default; }
+.reply-suggestion :focus-visible { outline: 3px solid #745abc; outline-offset: 2px; }
+.reply-suggestion details { border-top: 1px solid #e0ddea; padding-top: 8px; font-size: .875rem; overflow-wrap: anywhere; }
+.reply-suggestion summary { padding: 4px 0; cursor: pointer; font-weight: 600; }
+.reply-suggestion summary span { color: #605b70; font-weight: 400; }
