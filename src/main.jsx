@@ -1,3 +1,4 @@
+import PastTicketSearch from "./PastTicketSearch.jsx";
 import React, {
   useCallback,
   useEffect,
@@ -9073,7 +9074,9 @@ function App() {
 
                 {tdPilotKey && replyMode !== "forward" && (visibleTdSuggestion || tdPilotNotice) && (
                   <section aria-label="Suggested reply" className="reply-suggestion">
-                    <h3>Suggested reply</h3>
+                    <h3>{visibleTdSuggestion && !visibleTdSuggestion.draft
+                      ? String(visibleTdSuggestion.category || "No draft suggested").replace(/_/g," ").replace(/^./,c=>c.toUpperCase())
+                      : "Suggested reply"}</h3>
                     {tdPilotNotice && <p role="status">{tdPilotNotice}</p>}
                     {tdPilotNotice === "Suggested reply preview is unavailable." && (
                       <button type="button" onClick={() => setTdRetryCount(count => count + 1)}>Retry suggestion</button>
@@ -9089,14 +9092,14 @@ function App() {
                           </div>
                         )}
                       </>
-                    ) : visibleTdSuggestion && <p>{visibleTdSuggestion.category}</p>}
+                    ) : null}
                     {visibleTdSuggestion && (
                       <>
                         <div className="reply-suggestion-actions">
                           {visibleTdSuggestion.draft && (
                             <button type="button" className="reply-suggestion-insert"
                               disabled={composerBusy || !tdSuggestionText.trim()} onClick={useTdSuggestion}>
-                              Insert into reply
+                              Use draft
                             </button>
                           )}
                           <button type="button" onClick={() => {
@@ -9104,23 +9107,17 @@ function App() {
                             setTdPilotNotice("");
                           }}>Dismiss</button>
                         </div>
-                        <details>
-                          <summary>Sources <span>· Only visible to agents</span></summary>
-                          {visibleTdSuggestion.basis && <p>{visibleTdSuggestion.basis}</p>}
-                          <h4>Related past tickets</h4>
-                          {!visibleTdSuggestion.sources?.length && <p>No useful past answer.</p>}
-                          {visibleTdSuggestion.sources?.map(source => (
-                            <p key={source.number}>{source.url
-                              ? <a href={source.url} target="_blank" rel="noreferrer">#{source.number} {source.subject}</a>
-                              : <>#{source.number} {source.subject}</>}</p>
-                          ))}
-                          <h4>Supports this draft</h4>
-                          {!visibleTdSuggestion.supporting_sources?.length && <p>No past ticket used.</p>}
-                          {visibleTdSuggestion.supporting_sources?.map(source => (
-                            <p key={source.number}>#{source.number} · {source.note}</p>
-                          ))}
-                          {visibleTdSuggestion.confirm?.map((item, i) => <p key={i}>{item}</p>)}
-                        </details>
+                        {visibleTdSuggestion.draft && (visibleTdSuggestion.supporting_sources?.length
+                          ? <details><summary>Past tickets used ({visibleTdSuggestion.supporting_sources.length}) <span>· Agent only</span></summary>
+                            {visibleTdSuggestion.supporting_sources.map(s=>{
+                              const link=visibleTdSuggestion.sources?.find(r=>String(r.number)===String(s.number))?.url;
+                              return <p key={s.number}>{/^https:\/\//i.test(link||"")?<a href={link} target="_blank" rel="noreferrer">#{s.number}</a>:"#"+s.number} · {s.note}</p>;
+                            })}</details>
+                          : <small>Based on this ticket only</small>)}
+                        {!!visibleTdSuggestion.confirm?.length && <details><summary>Check before sending</summary>
+                          {visibleTdSuggestion.confirm.map((v,i)=><p key={i}>{v}</p>)}</details>}
+                        <PastTicketSearch key={tdPilotActivity+visibleTdSuggestion.version}
+                          client={supabase} ticketKey={tdPilotKey}/>
                       </>
                     )}
                   </section>
