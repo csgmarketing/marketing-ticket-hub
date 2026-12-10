@@ -9072,21 +9072,16 @@ function App() {
                 </div>
 
                 {tdPilotKey && replyMode !== "forward" && (visibleTdSuggestion || tdPilotNotice) && (
-                  <section aria-label="Suggested reply" className="ai-planner-panel">
-                    <strong>Suggested reply</strong>
-                    {visibleTdSuggestion?.cached && <p>Reused cached suggestion</p>}
+                  <section aria-label="Suggested reply" className="reply-suggestion">
+                    <h3>Suggested reply</h3>
                     {tdPilotNotice && <p role="status">{tdPilotNotice}</p>}
                     {tdPilotNotice === "Suggested reply preview is unavailable." && (
                       <button type="button" onClick={() => setTdRetryCount(count => count + 1)}>Retry suggestion</button>
                     )}
                     {visibleTdSuggestion?.draft ? (
                       <>
-                        {visibleTdSuggestion.basis && <p>{visibleTdSuggestion.basis}</p>}
-                        <label>Reply to requester</label>
                         <textarea aria-label="Edit suggested reply" rows={6}
                           value={tdSuggestionText} onChange={event => setTdSuggestionText(event.target.value)} />
-                        <button type="button" disabled={composerBusy || !tdSuggestionText.trim()}
-                          onClick={useTdSuggestion}>Use draft</button>
                         {visibleTdSuggestion.proposed_copy && (
                           <div>
                             <h4>Proposed copy</h4>
@@ -9097,9 +9092,21 @@ function App() {
                     ) : visibleTdSuggestion && <p>{visibleTdSuggestion.category}</p>}
                     {visibleTdSuggestion && (
                       <>
-                        <button type="button" onClick={() => { setTdDismissedVersion(visibleTdSuggestion.version); setTdPilotNotice(""); }}>Dismiss</button>
+                        <div className="reply-suggestion-actions">
+                          {visibleTdSuggestion.draft && (
+                            <button type="button" className="reply-suggestion-insert"
+                              disabled={composerBusy || !tdSuggestionText.trim()} onClick={useTdSuggestion}>
+                              Insert into reply
+                            </button>
+                          )}
+                          <button type="button" onClick={() => {
+                            setTdDismissedVersion(visibleTdSuggestion.version);
+                            setTdPilotNotice("");
+                          }}>Dismiss</button>
+                        </div>
                         <details>
-                          <summary>Sources (agent only)</summary>
+                          <summary>Sources <span>· Only visible to agents</span></summary>
+                          {visibleTdSuggestion.basis && <p>{visibleTdSuggestion.basis}</p>}
                           <h4>Related past tickets</h4>
                           {!visibleTdSuggestion.sources?.length && <p>No useful past answer.</p>}
                           {visibleTdSuggestion.sources?.map(source => (
