@@ -4459,6 +4459,8 @@ function App() {
   const [tdPilotNotice, setTdPilotNotice] = useState("");
   const [tdRetryCount, setTdRetryCount] = useState(0);
   const tdPilotActivityRef = useRef(tdPilotActivity);
+  const tdReplyRecipientRef = useRef("");
+  tdReplyRecipientRef.current = recipientTo;
   const tdPilotAvailableRef = useRef(false);
   tdPilotActivityRef.current = tdPilotActivity;
 
@@ -4560,6 +4562,14 @@ function App() {
       return;
     }
     const editor = editorRef.current;
+    // A ticket's original requester may not be the sender of the latest reply.
+    // Never silently rewrite the To field or insert a suggestion for another person.
+    const sender = extractEmail(latestRequesterThread?.from_email || latestRequesterThread?.author_email || "").toLowerCase();
+    const recipients = String(tdReplyRecipientRef.current || "").toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) || [];
+    if (!sender || !recipients.includes(sender)) {
+      setTdPilotNotice("Check the To field: this suggestion is for the latest sender. Your draft has not been changed.");
+      return;
+    }
     if (!editor || stripHtml(withoutHubSignature(editor.innerHTML)).trim()) {
       setTdPilotNotice("Your existing draft is still in the composer. Clear it before using this suggestion.");
       return;
