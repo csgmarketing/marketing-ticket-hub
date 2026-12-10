@@ -5042,3 +5042,12 @@ button.existing-attachment:disabled { cursor: default; opacity: .65; }
 .reply-suggestion details { border-top: 1px solid #e0ddea; padding-top: 8px; font-size: .875rem; overflow-wrap: anywhere; }
 .reply-suggestion summary { padding: 4px 0; cursor: pointer; font-weight: 600; }
 .reply-suggestion summary span { color: #605b70; font-weight: 400; }
+.reply-suggestion { position: relative; gap: 8px; background: #fcfbff; border-left: 3px solid #7564ad; }
+.reply-suggestion h3 { padding-right: 78px; }
+.reply-suggestion-actions button:last-child { position: absolute; right: 8px; top: 6px; }
+.reply-suggestion-actions:not(:has(.reply-suggestion-insert)) { display: contents; }
+.reply-suggestion .past-search-controls { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.past-search-controls input { min-width:0; flex:1 1 180px; padding:8px; border:1px solid #c7c5d5; border-radius:6px; font:inherit; }
+.reply-suggestion .past-search-controls button { background:#edeaf5; }
+.past-search summary span { margin-inline-start:6px; }
+.past-search article { padding:10px 0; border-top:1px solid #e4e1eb; }
